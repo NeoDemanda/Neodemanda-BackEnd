@@ -8,8 +8,8 @@ import com.neoenergia.neodemanda.motor.contexto.ChaveResultado;
 import com.neoenergia.neodemanda.motor.contexto.ContextoCalculo;
 import com.neoenergia.neodemanda.motor.entrada.EstacaoRecargaEntrada;
 import com.neoenergia.neodemanda.motor.entrada.TipoConexaoRecarga;
-import com.neoenergia.neodemanda.motor.excecao.CoberturaNormativaException;
 import com.neoenergia.neodemanda.motor.norma.Quadro33FatorDemandaVe;
+import com.neoenergia.neodemanda.motor.norma.ReferenciaTermo;
 import com.neoenergia.neodemanda.motor.saida.PassoCalculo;
 import com.neoenergia.neodemanda.motor.saida.UnidadeMedida;
 
@@ -36,10 +36,6 @@ final class RegraDve extends RegraDemanda {
 
 		boolean medidorIndividual = estacoes.stream()
 				.anyMatch(estacao -> estacao.tipoConexao() == TipoConexaoRecarga.MEDIDOR_INDIVIDUAL_APARTAMENTO);
-		if (medidorIndividual) {
-			throw new CoberturaNormativaException("A documentação não define a regra de cálculo para estação de recarga "
-					+ "conectada no medidor individual do apartamento.");
-		}
 
 		int totalEstacoes = contexto.entrada().totalEstacoesRecarga();
 		Quadro33FatorDemandaVe linha = Quadro33FatorDemandaVe.porEstacoes(totalEstacoes);
@@ -51,12 +47,17 @@ final class RegraDve extends RegraDemanda {
 		}
 		BigDecimal dve = somaPve.multiply(linha.fator());
 
+		String condicao = totalEstacoes + " estações → Quadro 33, faixa " + linha.faixa() + ": "
+				+ FormatoMemorial.numero(linha.fator());
+		if (medidorIndividual) {
+			condicao += " (inclui estação em medidor individual de apartamento)";
+		}
+
 		contexto.registrar(ChaveResultado.DVE, dve);
 		PassoCalculo.Builder passo = passo(contexto, FORMULA,
 				"Dve = (" + String.join(" + ", termos) + ") × " + FormatoMemorial.numero(linha.fator()), dve,
 				UnidadeMedida.KVA)
-				.condicao(totalEstacoes + " estações → Quadro 33, faixa " + linha.faixa() + ": "
-						+ FormatoMemorial.numero(linha.fator()));
+				.condicao(condicao);
 		for (int i = 0; i < estacoes.size(); i++) {
 			int j = i + 1;
 			passo.entrada("Pve" + j, estacoes.get(i).potenciaKw(), UnidadeMedida.KW)
@@ -64,6 +65,9 @@ final class RegraDve extends RegraDemanda {
 		}
 		passo.entrada("Fd_VE", linha.fator(), UnidadeMedida.ADIMENSIONAL)
 				.referenciaNormativa(Quadro33FatorDemandaVe.referencia());
+		if (medidorIndividual) {
+			passo.referenciaNormativa(ReferenciaTermo.DVE_ANEXO_I.referencia());
+		}
 		contexto.memoria().adicionar(passo.build());
 	}
 

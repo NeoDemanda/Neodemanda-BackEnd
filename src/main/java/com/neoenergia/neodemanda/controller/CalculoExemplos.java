@@ -375,7 +375,7 @@ final class CalculoExemplos {
 			  "timestamp": "2026-11-06T18:47:56.9478682-03:00",
 			  "status": 422,
 			  "error": "Unprocessable Content",
-			  "message": "Tabela 11 (DIS-NOR-030 Rev. 07) não está disponível na documentação: não é possível calcular a demanda dos condicionadores de ar informados.",
+			  "message": "Tabela 11 (DIS-NOR-030 Rev. 07) não contém potência para 8000 BTU/h.",
 			  "path": "/projetos/1/calculo",
 			  "fields": {}
 			}
