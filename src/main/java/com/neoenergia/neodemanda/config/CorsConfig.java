@@ -17,7 +17,11 @@ public class CorsConfig implements WebMvcConfigurer {
 			throw new IllegalArgumentException(
 					"NEODEMANDA_CORS_ORIGINS nao pode conter '*': informe as origens permitidas, separadas por virgula");
 		}
-		this.origensPermitidas = origensPermitidas;
+		// Normaliza removendo espacos e eventuais barras no final para evitar incompatibilidade
+		this.origensPermitidas = Arrays.stream(origensPermitidas)
+				.map(String::trim)
+				.map(origem -> origem.replaceAll("/+$", ""))
+				.toArray(String[]::new);
 	}
 
 	@Override
@@ -25,7 +29,9 @@ public class CorsConfig implements WebMvcConfigurer {
 		registry.addMapping("/**")
 				.allowedOrigins(origensPermitidas)
 				.allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-				.allowedHeaders("Content-Type");
+				.allowedHeaders("*")
+				.exposedHeaders("*")
+				.allowCredentials(true);
 	}
 
 }
