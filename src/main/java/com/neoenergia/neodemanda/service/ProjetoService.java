@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.neoenergia.neodemanda.dto.ProjetoRequestDTO;
@@ -17,6 +18,7 @@ import com.neoenergia.neodemanda.exception.ConflictException;
 import com.neoenergia.neodemanda.exception.ResourceNotFoundException;
 import com.neoenergia.neodemanda.model.Projeto;
 import com.neoenergia.neodemanda.model.enums.StatusProjeto;
+import com.neoenergia.neodemanda.repository.ProjetoRepository;
 
 @Service
 public class ProjetoService {
@@ -24,11 +26,20 @@ public class ProjetoService {
     private static final Set<StatusProjeto> STATUS_EDITAVEIS = Set.of(StatusProjeto.RASCUNHO, StatusProjeto.EM_CORRECAO);
     private static final Set<StatusProjeto> STATUS_EXCLUIVEIS = Set.of(StatusProjeto.RASCUNHO);
 
+    private final ProjetoRepository projetoRepository;
     private final AtomicLong sequenciaId = new AtomicLong();
     private final List<Projeto> projetosEmMemoria = Collections.synchronizedList(new ArrayList<>());
     private final Map<Long, Long> revisoes = new ConcurrentHashMap<>();
 
-   
+    public ProjetoService() {
+        this.projetoRepository = null;
+    }
+
+    @Autowired
+    public ProjetoService(ProjetoRepository projetoRepository) {
+        this.projetoRepository = projetoRepository;
+    }
+
     public synchronized ProjetoResponseDTO cadastrar(ProjetoRequestDTO requisicao) {
         Projeto projeto = new Projeto(
                 requisicao.nomeProjeto(),
@@ -45,18 +56,26 @@ public class ProjetoService {
         return toResponseDTO(cadastrado);
     }
 
-    
     public synchronized List<ProjetoResponseDTO> listarTodos() {
+        if (projetoRepository != null) {
+            return projetoRepository.findByStatusNot(StatusProjeto.ARQUIVADO).stream()
+                    .map(this::toResponseDTO)
+                    .toList();
+        }
         return projetosEmMemoria.stream()
                 .filter(projeto -> projeto.getStatus() != StatusProjeto.ARQUIVADO)
                 .map(this::toResponseDTO)
                 .toList();
     }
 
-
     public synchronized List<ProjetoResponseDTO> listar(StatusProjeto status) {
         if (status == null) {
             return listarTodos();
+        }
+        if (projetoRepository != null) {
+            return projetoRepository.findByStatus(status).stream()
+                    .map(this::toResponseDTO)
+                    .toList();
         }
         return projetosEmMemoria.stream()
                 .filter(projeto -> projeto.getStatus() == status)
@@ -64,11 +83,9 @@ public class ProjetoService {
                 .toList();
     }
 
-
     public synchronized ProjetoResponseDTO consultar(Long id) {
         return toResponseDTO(buscarPorId(id));
     }
-
 
     public synchronized ProjetoResponseDTO atualizar(Long id, ProjetoRequestDTO requisicao) {
         Projeto projeto = buscarPorId(id);
@@ -82,9 +99,12 @@ public class ProjetoService {
         projeto.setTipoEdificacao(requisicao.tipoEdificacao());
         revisoes.merge(id, 1L, Long::sum);
 
+        if (projetoRepository != null) {
+            projeto = projetoRepository.save(projeto);
+        }
+
         return toResponseDTO(projeto);
     }
-
 
     public synchronized ProjetoResponseDTO arquivar(Long id) {
         Projeto projeto = buscarPorId(id);
@@ -93,10 +113,12 @@ public class ProjetoService {
         }
 
         projeto.setStatus(StatusProjeto.ARQUIVADO);
+        if (projetoRepository != null) {
+            projeto = projetoRepository.save(projeto);
+        }
 
         return toResponseDTO(projeto);
     }
-
 
     public synchronized void validarTransicao(Long id, StatusProjeto destino) {
         StatusProjeto atual = buscarPorId(id).getStatus();
@@ -105,33 +127,35 @@ public class ProjetoService {
         }
     }
 
-
     public synchronized ProjetoResponseDTO transicionar(Long id, StatusProjeto destino) {
         validarTransicao(id, destino);
         Projeto projeto = buscarPorId(id);
         projeto.setStatus(destino);
+        if (projetoRepository != null) {
+            projeto = projetoRepository.save(projeto);
+        }
 
         return toResponseDTO(projeto);
     }
-
 
     public synchronized <T> T executarComLock(Supplier<T> acao) {
         return acao.get();
     }
 
-
     public synchronized void excluir(Long id) {
         Projeto projeto = buscarPorId(id);
         validarAlteracaoPermitida(projeto, "excluido", STATUS_EXCLUIVEIS);
 
-        projetosEmMemoria.remove(projeto);
+        if (projetoRepository != null) {
+            projetoRepository.delete(projeto);
+        } else {
+            projetosEmMemoria.remove(projeto);
+        }
     }
-
 
     public synchronized ProjetoParaCalculo consultarParaCalculo(Long id) {
         return paraCalculo(buscarPorId(id));
     }
-
 
     public synchronized ProjetoParaCalculo consultarParaNovoCalculo(Long id) {
         Projeto projeto = buscarPorId(id);
@@ -139,7 +163,6 @@ public class ProjetoService {
 
         return paraCalculo(projeto);
     }
-
 
     private ProjetoParaCalculo paraCalculo(Projeto projeto) {
         return new ProjetoParaCalculo(
@@ -149,14 +172,16 @@ public class ProjetoService {
                 revisoes.getOrDefault(projeto.getId(), 0L));
     }
 
-
     private synchronized Projeto buscarPorId(Long id) {
+        if (projetoRepository != null) {
+            return projetoRepository.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Projeto nao encontrado: " + id));
+        }
         return projetosEmMemoria.stream()
                 .filter(projeto -> projeto.getId().equals(id))
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Projeto nao encontrado: " + id));
     }
-
 
     private void validarAlteracaoPermitida(Projeto projeto, String acao, Set<StatusProjeto> statusPermitidos) {
         if (projeto.getStatus() == StatusProjeto.ARQUIVADO) {
@@ -167,7 +192,6 @@ public class ProjetoService {
                     + ". Status atual: " + projeto.getStatus());
         }
     }
-
 
     private ProjetoResponseDTO toResponseDTO(Projeto projeto) {
         return new ProjetoResponseDTO(
@@ -181,11 +205,13 @@ public class ProjetoService {
                 projeto.getStatus());
     }
 
-
     private Projeto persistir(Projeto projeto) {
+        if (projetoRepository != null) {
+            return projetoRepository.save(projeto);
+        }
         projeto.setId(sequenciaId.incrementAndGet());
         projetosEmMemoria.add(projeto);
         return projeto;
     }
 
-}
+}
