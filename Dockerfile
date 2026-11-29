@@ -11,7 +11,7 @@ RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw dependency:go-offline -B
 
 # Copia código-fonte e compila gerando o executável JAR
 COPY src/ src/
-RUN ./mvnw clean package -DskipTests
+RUN ./mvnw clean package -DskipTests -Dmaven.test.skip=true
 
 # ==========================================
 # Run stage (imagem final leve com JRE 25)
