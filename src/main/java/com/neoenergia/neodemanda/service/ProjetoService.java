@@ -31,11 +31,6 @@ public class ProjetoService {
     private final List<Projeto> projetosEmMemoria = Collections.synchronizedList(new ArrayList<>());
     private final Map<Long, Long> revisoes = new ConcurrentHashMap<>();
 
-    public ProjetoService() {
-        this.projetoRepository = null;
-    }
-
-    @Autowired
     public ProjetoService(ProjetoRepository projetoRepository) {
         this.projetoRepository = projetoRepository;
     }
